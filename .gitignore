@@ -1,0 +1,9 @@
+/lcm
+/bin/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.lock
+*.out
+coverage.txt
