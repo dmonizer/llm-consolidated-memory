@@ -1,0 +1,137 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"llm-consolidated-memory/internal/domain"
+)
+
+func TestEndToEndCLIIngestSearchReadListStatusDoctor(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+
+	codexDir := filepath.Join(home, ".codex", "sessions", "2026", "12", "06")
+	agyDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", "agy-1", ".system_generated", "logs")
+	aiharnDir := filepath.Join(home, ".aiharn", "transcripts")
+	for _, dir := range []string{codexDir, agyDir, aiharnDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+
+	codexFile := filepath.Join(codexDir, "rollout-2026-12-06T10-00-00-codex-1.jsonl")
+	codexBody := `{"timestamp":"2026-12-06T08:00:00Z","type":"session_meta","payload":{"id":"codex-1","cwd":"/home/user/ebpf-repo"}}
+{"timestamp":"2026-12-06T08:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Explain unikernel networking in Go"}]}}
+{"timestamp":"2026-12-06T08:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Use virtio-net ring buffers with zero-copy queues."}]}}
+`
+	if err := os.WriteFile(codexFile, []byte(codexBody), 0o644); err != nil {
+		t.Fatalf("write codex: %v", err)
+	}
+
+	agyFile := filepath.Join(agyDir, "transcript_full.jsonl")
+	agyBody := `{"step_index":0,"type":"USER_INPUT","created_at":"2026-12-06T09:00:00Z","content":"<USER_REQUEST>\nDesign sqlite fts5 anchor schema\n</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-12-06T09:00:10Z","content":"Use external-content FTS5 triggers for entries and conversations."}
+`
+	if err := os.WriteFile(agyFile, []byte(agyBody), 0o644); err != nil {
+		t.Fatalf("write agy: %v", err)
+	}
+
+	aiharnFile := filepath.Join(aiharnDir, "2026-12-06T09-30-00Z.jsonl")
+	aiharnBody := `{"type":"session","session_id":"default","session_name":"Camera Firmware","started_at":"2026-12-06T09:30:00Z"}
+{"type":"user","time":"2026-12-06T09:30:01Z","agent_id":"main","content":"Configure ESP32 OV2640 frame buffer"}
+{"type":"text_delta","time":"2026-12-06T09:30:02Z","agent_id":"main","content":"Set"}
+{"type":"assistant","time":"2026-12-06T09:30:03Z","agent_id":"main","content":"Set PIXFORMAT_JPEG with PSRAM double buffering."}
+`
+	if err := os.WriteFile(aiharnFile, []byte(aiharnBody), 0o644); err != nil {
+		t.Fatalf("write aiharn: %v", err)
+	}
+
+	runCLI := func(args ...string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		app := &App{
+			Stdout:  &stdout,
+			Stderr:  &stderr,
+			HomeDir: home,
+			Getenv:  func(string) string { return "" },
+		}
+		code := app.Run(ctx, args)
+		return code, stdout.String(), stderr.String()
+	}
+
+	code, out, errOut := runCLI("ingest", "--json")
+	if code != 0 {
+		t.Fatalf("ingest failed (%d): %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, `"files_discovered": 3`) {
+		t.Fatalf("unexpected ingest output: %s", out)
+	}
+
+	code, out, errOut = runCLI("search", "virtio-net", "--source", "codex", "--json")
+	if code != 0 {
+		t.Fatalf("search failed (%d): %s %s", code, out, errOut)
+	}
+	var searchRes domain.SearchResult
+	if err := json.Unmarshal([]byte(out), &searchRes); err != nil {
+		t.Fatalf("decode search json: %v\n%s", err, out)
+	}
+	if len(searchRes.Hits) != 1 || searchRes.Hits[0].Conversation.ID != "codex:codex-1" {
+		t.Fatalf("unexpected search hits: %+v", searchRes)
+	}
+	if len(searchRes.Hits[0].Anchors) != 1 || searchRes.Hits[0].Anchors[0].Seq != 2 {
+		t.Fatalf("unexpected anchors: %+v", searchRes.Hits[0].Anchors)
+	}
+
+	code, out, errOut = runCLI("read", "codex:codex-1", "--around", "2", "--context", "1")
+	if code != 0 {
+		t.Fatalf("read around failed (%d): %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "Explain unikernel networking") || !strings.Contains(out, "virtio-net") {
+		t.Fatalf("unexpected read output:\n%s", out)
+	}
+
+	code, out, errOut = runCLI("read", "antigravity:agy-1", "--lines", "1:3")
+	if code != 0 {
+		t.Fatalf("read lines failed (%d): %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "Design sqlite fts5 anchor schema") {
+		t.Fatalf("unexpected lines output:\n%s", out)
+	}
+
+	code, out, errOut = runCLI("read", "aiharn:2026-12-06T09-30-00Z", "--raw-lines", "1:2")
+	if code != 0 {
+		t.Fatalf("read raw-lines failed (%d): %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, `"Camera Firmware"`) {
+		t.Fatalf("unexpected raw-lines output:\n%s", out)
+	}
+
+	code, out, errOut = runCLI("list", "--limit", "10")
+	if code != 0 {
+		t.Fatalf("list failed (%d): %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "codex:codex-1") || !strings.Contains(out, "antigravity:agy-1") || !strings.Contains(out, "aiharn:2026-12-06T09-30-00Z") {
+		t.Fatalf("unexpected list output:\n%s", out)
+	}
+
+	code, out, errOut = runCLI("status", "--json")
+	if code != 0 {
+		t.Fatalf("status failed (%d): %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, `"total_conversations": 3`) {
+		t.Fatalf("unexpected status output:\n%s", out)
+	}
+
+	code, out, errOut = runCLI("doctor")
+	if code != 0 {
+		t.Fatalf("doctor failed (%d): %s %s", code, out, errOut)
+	}
+	if !strings.Contains(out, "entries_fts and conversations_fts ok") {
+		t.Fatalf("unexpected doctor output:\n%s", out)
+	}
+}
