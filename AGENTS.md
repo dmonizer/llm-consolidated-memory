@@ -35,7 +35,7 @@ Implemented in Go (`cmd/lcm`, pure-Go SQLite via `modernc.org/sqlite`):
 
 - `cmd/lcm/main.go` — thin binary entrypoint delegating to `internal/cli`.
 - `internal/config` — TOML config loader (default `~/.llm-consolidated-memory/config.toml`), `~` path expansion, environment (`LCM_CONFIG`, `LCM_DB_PATH`, `LCM_LOCK_PATH`) and flag overrides.
-- `internal/domain` — canonical data types, `ConversationID`, UTF-8-safe truncation, workspace URI normalization, and UTC timestamp/date-filter parsing.
+- `internal/domain` — canonical data types, `ConversationID`, UTF-8-safe truncation, workspace URI/directory-filter normalization, and UTC timestamp/date-filter parsing.
 - `internal/lock` — non-blocking advisory `flock` lock for crontab single-instance safety.
 - `internal/storage` — SQLite WAL store, versioned migrations, file cursors, conversations, entries, and trigger-maintained external-content FTS5 (`entries_fts`, `conversations_fts`). See `internal/storage/AGENTS.md`.
 - `internal/ingest` — incremental orchestrator, newline-safe byte-offset scanner, extractive summaries, and source adapters (`codex`, `antigravity`, `aiharn`). See `internal/ingest/AGENTS.md`.
@@ -51,6 +51,8 @@ Implemented in Go (`cmd/lcm`, pure-Go SQLite via `modernc.org/sqlite`):
 - Incremental ingestion tracks `(inode, device, file_size, mtime_ns, byte_offset, last_line_no, last_seq)` and never consumes an incomplete trailing JSONL line lacking `\n`.
 - Tool/message texts are UTF-8 truncated at ingest bounds while preserving `(source_line, source_byte_offset)` so `lcm read --raw-lines` always retrieves verbatim source lines from disk.
 - System prompts and injected environment boilerplate are persisted with `searchable = 0` so they do not pollute FTS5 rankings.
+- `lcm search` suppresses per-result `lcm read` command hints by default and prints them only when `--first-time` is passed.
+- `--workspace` resolves directory paths (`~`, `.`, `..`, relative/absolute paths, `file://`) to canonical paths matched at directory/subdirectory boundaries (never matching sibling directories), while bare names perform escaped case-insensitive substring matching.
 
 ## Verification Commands
 

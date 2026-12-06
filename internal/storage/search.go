@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -152,10 +153,7 @@ func (s *Store) searchEntriesFTS(
 		}
 		where = append(where, "c.source IN ("+strings.Join(ph, ",")+")")
 	}
-	if q.Workspace != "" {
-		where = append(where, "LOWER(c.workspace) LIKE LOWER(?)")
-		args = append(args, "%"+q.Workspace+"%")
-	}
+	appendWorkspaceFilter(&where, &args, "c.workspace", q.Workspace)
 	if q.After != "" {
 		where = append(where, "c.updated_at >= ?")
 		args = append(args, q.After)
@@ -256,10 +254,7 @@ func (s *Store) searchConversationsFTS(
 		}
 		where = append(where, "c.source IN ("+strings.Join(ph, ",")+")")
 	}
-	if q.Workspace != "" {
-		where = append(where, "LOWER(c.workspace) LIKE LOWER(?)")
-		args = append(args, "%"+q.Workspace+"%")
-	}
+	appendWorkspaceFilter(&where, &args, "c.workspace", q.Workspace)
 	if q.After != "" {
 		where = append(where, "c.updated_at >= ?")
 		args = append(args, q.After)
@@ -335,6 +330,32 @@ func containsRole(roles []domain.Role, target domain.Role) bool {
 		}
 	}
 	return false
+}
+
+func appendWorkspaceFilter(where *[]string, args *[]any, column string, workspace string) {
+	trimmed := strings.TrimSpace(workspace)
+	if trimmed == "" {
+		return
+	}
+	if strings.HasPrefix(trimmed, "/") {
+		clean := filepath.Clean(trimmed)
+		if clean == "/" {
+			*where = append(*where, column+" LIKE '/%'")
+			return
+		}
+		escaped := escapeLikePattern(clean)
+		*where = append(*where, fmt.Sprintf("(%s = ? OR %s LIKE ? ESCAPE '\\')", column, column))
+		*args = append(*args, clean, escaped+"/%")
+		return
+	}
+	escaped := escapeLikePattern(trimmed)
+	*where = append(*where, fmt.Sprintf("LOWER(%s) LIKE LOWER(?) ESCAPE '\\'", column))
+	*args = append(*args, "%"+escaped+"%")
+}
+
+func escapeLikePattern(raw string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(raw)
 }
 
 func BuildLiteralFTSQuery(raw string) string {

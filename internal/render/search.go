@@ -20,7 +20,11 @@ type IngestSummary struct {
 	Errors            []string
 }
 
-func FormatSearchText(res domain.SearchResult) string {
+type SearchFormatOptions struct {
+	ShowReadCommand bool
+}
+
+func FormatSearchText(res domain.SearchResult, opts SearchFormatOptions) string {
 	var b strings.Builder
 	if res.FallbackUsed {
 		fmt.Fprintf(&b, "Note: FTS syntax fallback applied; effective query: %s\n\n", res.EffectiveFTS)
@@ -50,10 +54,12 @@ func FormatSearchText(res domain.SearchResult) string {
 			}
 			fmt.Fprintf(&b, "   - [#%d | L%d | %s] %s\n", anchor.Seq, anchor.SourceLine, label, anchor.Snippet)
 		}
-		if len(hit.Anchors) > 0 {
-			fmt.Fprintf(&b, "   Read:      lcm read %s --around %d --context 5\n", conv.ID, hit.Anchors[0].Seq)
-		} else {
-			fmt.Fprintf(&b, "   Read:      lcm read %s --from 1 --to 30\n", conv.ID)
+		if opts.ShowReadCommand {
+			if len(hit.Anchors) > 0 {
+				fmt.Fprintf(&b, "   Read:      lcm read %s --around %d --context 5\n", conv.ID, hit.Anchors[0].Seq)
+			} else {
+				fmt.Fprintf(&b, "   Read:      lcm read %s --from 1 --to 30\n", conv.ID)
+			}
 		}
 		b.WriteByte('\n')
 	}

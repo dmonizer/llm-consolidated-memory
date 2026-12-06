@@ -6,12 +6,14 @@ import (
 	"io"
 
 	"llm-consolidated-memory/internal/config"
+	"llm-consolidated-memory/internal/domain"
 )
 
 type App struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	HomeDir string
+	WorkDir string
 	Getenv  func(string) string
 }
 
@@ -72,14 +74,18 @@ func (a *App) loadConfig(configPath, dbPath, lockPath string) (config.Config, er
 	})
 }
 
+func (a *App) resolveWorkspaceFilter(raw string) (string, error) {
+	return domain.NormalizeWorkspaceFilter(raw, a.HomeDir, a.WorkDir)
+}
+
 func (a *App) printUsage() {
 	fmt.Fprint(a.Stdout, `lcm - LLM Consolidated Memory
 
 Usage:
   lcm ingest  [--config PATH] [--db PATH] [--lock PATH] [--source NAME] [--full] [--dry-run] [--quiet] [--json]
-  lcm search  [flags] <query...>
+  lcm search  [--workspace DIR] [--first-time] [flags] <query...>
   lcm read    [flags] <conversation_id>
-  lcm list    [--source NAME] [--workspace STR] [--after DATE] [--before DATE] [--limit N] [--json]
+  lcm list    [--source NAME] [--workspace DIR] [--after DATE] [--before DATE] [--limit N] [--json]
   lcm status  [--config PATH] [--db PATH] [--json]
   lcm doctor  [--config PATH] [--db PATH] [--lock PATH] [--json]
 

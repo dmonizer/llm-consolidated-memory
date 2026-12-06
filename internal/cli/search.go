@@ -19,13 +19,13 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 
 	var configPath, dbPath, workspace, after, before string
 	var sourcesFlag, rolesFlag, kindsFlag multiStringFlag
-	var literal, includeTools, includeReasoning, asJSON bool
+	var literal, includeTools, includeReasoning, firstTime, asJSON bool
 	var limit, hitsPerConv int
 
 	fs.StringVar(&configPath, "config", "", "path to config.toml")
 	fs.StringVar(&dbPath, "db", "", "override SQLite DB path")
 	fs.Var(&sourcesFlag, "source", "filter source (codex, antigravity, aiharn)")
-	fs.StringVar(&workspace, "workspace", "", "filter workspace substring")
+	fs.StringVar(&workspace, "workspace", "", "limit search to workspace directory or name")
 	fs.Var(&rolesFlag, "role", "filter role (user, assistant, tool, reasoning, system)")
 	fs.Var(&kindsFlag, "kind", "filter kind (message, reasoning, tool_call, tool_result, checkpoint, task)")
 	fs.StringVar(&after, "after", "", "filter conversations updated on/after YYYY-MM-DD or RFC3339")
@@ -33,6 +33,7 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 	fs.BoolVar(&literal, "literal", false, "treat query as literal words instead of FTS5 syntax")
 	fs.BoolVar(&includeTools, "include-tools", false, "include tool calls and tool outputs in search")
 	fs.BoolVar(&includeReasoning, "include-reasoning", false, "include reasoning entries in search")
+	fs.BoolVar(&firstTime, "first-time", false, "print suggested lcm read command for each result")
 	fs.IntVar(&limit, "limit", 15, "maximum matching conversations to return")
 	fs.IntVar(&hitsPerConv, "hits-per-conv", 3, "maximum matching entry anchors per conversation")
 	fs.BoolVar(&asJSON, "json", false, "output JSON")
@@ -59,6 +60,11 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 		return err
 	}
 
+	resolvedWorkspace, err := a.resolveWorkspaceFilter(workspace)
+	if err != nil {
+		return err
+	}
+
 	cfg, err := a.loadConfig(configPath, dbPath, "")
 	if err != nil {
 		return err
@@ -75,7 +81,7 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 		Query:            queryText,
 		Literal:          literal,
 		Sources:          sources,
-		Workspace:        workspace,
+		Workspace:        resolvedWorkspace,
 		Roles:            roles,
 		Kinds:            kinds,
 		After:            after,
@@ -98,6 +104,8 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 		return nil
 	}
 
-	fmt.Fprint(a.Stdout, render.FormatSearchText(result))
+	fmt.Fprint(a.Stdout, render.FormatSearchText(result, render.SearchFormatOptions{
+		ShowReadCommand: firstTime,
+	}))
 	return nil
 }

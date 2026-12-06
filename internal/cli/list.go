@@ -23,7 +23,7 @@ func (a *App) runList(ctx context.Context, args []string) error {
 	fs.StringVar(&configPath, "config", "", "path to config.toml")
 	fs.StringVar(&dbPath, "db", "", "override SQLite DB path")
 	fs.Var(&sourcesFlag, "source", "filter source (codex, antigravity, aiharn)")
-	fs.StringVar(&workspace, "workspace", "", "filter workspace substring")
+	fs.StringVar(&workspace, "workspace", "", "limit list to workspace directory or name")
 	fs.StringVar(&after, "after", "", "filter updated on/after YYYY-MM-DD or RFC3339")
 	fs.StringVar(&before, "before", "", "filter updated on/before YYYY-MM-DD or RFC3339")
 	fs.IntVar(&limit, "limit", 25, "maximum conversations to list")
@@ -34,6 +34,11 @@ func (a *App) runList(ctx context.Context, args []string) error {
 	}
 
 	sources, err := parseSources(sourcesFlag.values)
+	if err != nil {
+		return err
+	}
+
+	resolvedWorkspace, err := a.resolveWorkspaceFilter(workspace)
 	if err != nil {
 		return err
 	}
@@ -52,7 +57,7 @@ func (a *App) runList(ctx context.Context, args []string) error {
 	svc := query.NewSearchService(store)
 	conversations, err := svc.List(ctx, domain.ListFilter{
 		Sources:   sources,
-		Workspace: workspace,
+		Workspace: resolvedWorkspace,
 		After:     after,
 		Before:    before,
 		Limit:     limit,

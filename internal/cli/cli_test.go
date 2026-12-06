@@ -135,3 +135,94 @@ func TestEndToEndCLIIngestSearchReadListStatusDoctor(t *testing.T) {
 		t.Fatalf("unexpected doctor output:\n%s", out)
 	}
 }
+
+func TestCLISearchFirstTimeFlagAndWorkspaceDirectoryFilter(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	codexDir := filepath.Join(home, ".codex", "sessions", "2026", "12", "06")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	repoA := filepath.Join(home, "Development", "alpha")
+	repoASub := filepath.Join(repoA, "subpkg")
+	repoSibling := filepath.Join(home, "Development", "alpha-v2")
+
+	fixtures := []struct {
+		id  string
+		cwd string
+	}{
+		{"conv-a", repoA},
+		{"conv-a-sub", repoASub},
+		{"conv-sibling", repoSibling},
+	}
+	for _, fx := range fixtures {
+		path := filepath.Join(codexDir, "rollout-2026-12-06T10-00-00-"+fx.id+".jsonl")
+		body := `{"timestamp":"2026-12-06T08:00:00Z","type":"session_meta","payload":{"id":"` + fx.id + `","cwd":"` + fx.cwd + `"}}
+{"timestamp":"2026-12-06T08:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"configure telemetry pipeline"}]}}
+`
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", fx.id, err)
+		}
+	}
+
+	runCLI := func(workDir string, args ...string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		app := &App{
+			Stdout:  &stdout,
+			Stderr:  &stderr,
+			HomeDir: home,
+			WorkDir: workDir,
+			Getenv:  func(string) string { return "" },
+		}
+		code := app.Run(ctx, args)
+		return code, stdout.String(), stderr.String()
+	}
+
+	if code, out, errOut := runCLI(home, "ingest"); code != 0 {
+		t.Fatalf("ingest failed (%d): %s %s", code, out, errOut)
+	}
+
+	code, defaultOut, errOut := runCLI(home, "search", "telemetry")
+	if code != 0 {
+		t.Fatalf("default search failed (%d): %s %s", code, defaultOut, errOut)
+	}
+	if strings.Contains(defaultOut, "Read:") || strings.Contains(defaultOut, "lcm read ") {
+		t.Fatalf("expected command printout suppressed without --first-time, got:\n%s", defaultOut)
+	}
+
+	code, firstTimeOut, errOut := runCLI(home, "search", "--first-time", "telemetry")
+	if code != 0 {
+		t.Fatalf("first-time search failed (%d): %s %s", code, firstTimeOut, errOut)
+	}
+	if !strings.Contains(firstTimeOut, "Read:      lcm read codex:") {
+		t.Fatalf("expected command printout with --first-time, got:\n%s", firstTimeOut)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		workDir   string
+		workspace string
+	}{
+		{"trailing_slash", home, repoA + "/"},
+		{"tilde_path", home, "~/Development/alpha"},
+		{"dot_cwd", repoA, "."},
+	} {
+		code, wsOut, wsErr := runCLI(tc.workDir, "search", "telemetry", "--workspace", tc.workspace, "--json")
+		if code != 0 {
+			t.Fatalf("%s search failed (%d): %s %s", tc.name, code, wsOut, wsErr)
+		}
+		var res domain.SearchResult
+		if err := json.Unmarshal([]byte(wsOut), &res); err != nil {
+			t.Fatalf("%s decode json: %v", tc.name, err)
+		}
+		if len(res.Hits) != 2 {
+			t.Fatalf("%s expected 2 hits (alpha + alpha/subpkg), got %d: %+v", tc.name, len(res.Hits), res.Hits)
+		}
+		for _, h := range res.Hits {
+			if h.Conversation.ID == "codex:conv-sibling" {
+				t.Fatalf("%s unexpectedly matched sibling workspace alpha-v2", tc.name)
+			}
+		}
+	}
+}

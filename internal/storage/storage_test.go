@@ -219,3 +219,82 @@ func TestResolveConversationPrefixAndAmbiguity(t *testing.T) {
 		t.Fatalf("expected ErrConversationNotFound, got %v", err)
 	}
 }
+
+func TestSearchWorkspaceDirectoryBoundaryAndEscaping(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	tx, err := store.BeginTx(ctx)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	records := []struct {
+		id        string
+		workspace string
+	}{
+		{"codex:exact", "/home/user/app_one"},
+		{"codex:nested", "/home/user/app_one/cmd/server"},
+		{"codex:sibling", "/home/user/app_one-v2"},
+		{"codex:wildcard", "/home/user/appXone"},
+	}
+	for i, r := range records {
+		conv := domain.Conversation{
+			ID:            r.id,
+			Source:        domain.SourceCodex,
+			NativeID:      r.id,
+			SourcePath:    "/tmp/" + r.id + ".jsonl",
+			Workspace:     r.workspace,
+			Title:         "Workspace test",
+			UpdatedAt:     "2026-12-06T10:00:00Z",
+			EntryCount:    1,
+			UserTurnCount: 1,
+		}
+		if err := store.UpsertConversationTx(ctx, tx, conv); err != nil {
+			t.Fatalf("upsert conv %s: %v", r.id, err)
+		}
+		entry := domain.Entry{
+			ConversationID: r.id,
+			Seq:            1,
+			SourceLine:     i + 1,
+			Role:           domain.RoleUser,
+			Kind:           domain.KindMessage,
+			Text:           "shareduniquekeyword for workspace test",
+			Searchable:     true,
+		}
+		if err := store.InsertEntriesTx(ctx, tx, []domain.Entry{entry}); err != nil {
+			t.Fatalf("insert entry %s: %v", r.id, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	dirRes, err := store.Search(ctx, domain.SearchQuery{
+		Query:     "shareduniquekeyword",
+		Workspace: "/home/user/app_one",
+	})
+	if err != nil {
+		t.Fatalf("search by directory: %v", err)
+	}
+	if len(dirRes.Hits) != 2 {
+		t.Fatalf("expected 2 hits (exact + nested), got %d: %+v", len(dirRes.Hits), dirRes.Hits)
+	}
+	gotIDs := map[string]bool{}
+	for _, h := range dirRes.Hits {
+		gotIDs[h.Conversation.ID] = true
+	}
+	if !gotIDs["codex:exact"] || !gotIDs["codex:nested"] {
+		t.Fatalf("expected exact and nested matches only, got %+v", gotIDs)
+	}
+
+	subRes, err := store.Search(ctx, domain.SearchQuery{
+		Query:     "shareduniquekeyword",
+		Workspace: "app_one",
+	})
+	if err != nil {
+		t.Fatalf("search by substring: %v", err)
+	}
+	if len(subRes.Hits) != 3 {
+		t.Fatalf("expected 3 hits (escaped underscore excludes appXone), got %d", len(subRes.Hits))
+	}
+}

@@ -75,3 +75,32 @@ func TestCompactSnippetTextCollapsesAndEllipsizes(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestNormalizeWorkspaceFilterResolvesDirectoriesAndPreservesNames(t *testing.T) {
+	home := "/home/alice"
+	work := "/home/alice/Development/project"
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"/home/alice/Development/aiharn/", "/home/alice/Development/aiharn"},
+		{"~/Development/aiharn/", "/home/alice/Development/aiharn"},
+		{"~", "/home/alice"},
+		{".", "/home/alice/Development/project"},
+		{"..", "/home/alice/Development"},
+		{"./sub/dir/", "/home/alice/Development/project/sub/dir"},
+		{"sub/dir", "/home/alice/Development/project/sub/dir"},
+		{"file:///home/alice/my%20repo/", "/home/alice/my repo"},
+		{"aiharn", "aiharn"},
+	}
+	for _, tc := range cases {
+		got, err := NormalizeWorkspaceFilter(tc.in, home, work)
+		if err != nil {
+			t.Fatalf("NormalizeWorkspaceFilter(%q) unexpected error: %v", tc.in, err)
+		}
+		if got != tc.want {
+			t.Errorf("NormalizeWorkspaceFilter(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

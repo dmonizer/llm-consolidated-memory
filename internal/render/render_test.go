@@ -44,8 +44,8 @@ func TestFormatEntryLinesNumbersDeterministically(t *testing.T) {
 	}
 }
 
-func TestFormatSearchTextIncludesAnchorAndReadHint(t *testing.T) {
-	out := FormatSearchText(domain.SearchResult{
+func TestFormatSearchTextReadCommandToggle(t *testing.T) {
+	sample := domain.SearchResult{
 		Query:         "sqlite",
 		EffectiveFTS:  "sqlite",
 		TotalReturned: 1,
@@ -73,8 +73,15 @@ func TestFormatSearchTextIncludesAnchorAndReadHint(t *testing.T) {
 				},
 			},
 		},
-	})
-	if !strings.Contains(out, "lcm read codex:abc --around 4 --context 5") {
-		t.Fatalf("missing read hint in output:\n%s", out)
+	}
+
+	withoutHint := FormatSearchText(sample, SearchFormatOptions{})
+	if strings.Contains(withoutHint, "Read:") || strings.Contains(withoutHint, "lcm read") {
+		t.Fatalf("expected read command suppressed by default, got:\n%s", withoutHint)
+	}
+
+	withHint := FormatSearchText(sample, SearchFormatOptions{ShowReadCommand: true})
+	if !strings.Contains(withHint, "lcm read codex:abc --around 4 --context 5") {
+		t.Fatalf("missing read hint when ShowReadCommand=true:\n%s", withHint)
 	}
 }

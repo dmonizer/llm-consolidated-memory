@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -38,6 +39,46 @@ func NormalizeWorkspace(raw string) string {
 		}
 	}
 	return filepath.Clean(trimmed)
+}
+
+func NormalizeWorkspaceFilter(raw, homeDir, workDir string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if strings.HasPrefix(trimmed, "file://") {
+		return NormalizeWorkspace(trimmed), nil
+	}
+	if trimmed == "~" || strings.HasPrefix(trimmed, "~/") {
+		if homeDir == "" {
+			var err error
+			homeDir, err = os.UserHomeDir()
+			if err != nil {
+				return "", fmt.Errorf("resolve home directory for workspace %q: %w", raw, err)
+			}
+		}
+		if trimmed == "~" {
+			return filepath.Clean(homeDir), nil
+		}
+		return filepath.Join(homeDir, trimmed[2:]), nil
+	}
+	if filepath.IsAbs(trimmed) {
+		return filepath.Clean(trimmed), nil
+	}
+	if trimmed == "." || trimmed == ".." ||
+		strings.HasPrefix(trimmed, "./") ||
+		strings.HasPrefix(trimmed, "../") ||
+		strings.ContainsRune(trimmed, '/') {
+		if workDir == "" {
+			var err error
+			workDir, err = os.Getwd()
+			if err != nil {
+				return "", fmt.Errorf("resolve working directory for workspace %q: %w", raw, err)
+			}
+		}
+		return filepath.Clean(filepath.Join(workDir, trimmed)), nil
+	}
+	return trimmed, nil
 }
 
 func CleanWhitespace(text string) string {

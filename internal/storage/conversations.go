@@ -151,10 +151,7 @@ func (s *Store) ListConversations(ctx context.Context, filter domain.ListFilter)
 		}
 		where = append(where, "source IN ("+strings.Join(placeholders, ",")+")")
 	}
-	if filter.Workspace != "" {
-		where = append(where, "LOWER(workspace) LIKE LOWER(?)")
-		args = append(args, "%"+filter.Workspace+"%")
-	}
+	appendWorkspaceFilter(&where, &args, "workspace", filter.Workspace)
 	if filter.After != "" {
 		where = append(where, "updated_at >= ?")
 		args = append(args, filter.After)
