@@ -1,6 +1,6 @@
 # Implementation Plan: LLM Consolidated Memory (`lcm`)
 
-> **Status**: Approved for Phases 1–3 (Go + `modernc.org/sqlite`, offline native/extractive summaries, config at `~/.llm-consolidated-memory/config.toml`). This plan is grounded in inspection of the actual local transcript stores on this machine (`~/.codex`, `~/.gemini/antigravity-cli`, `~/.aiharn`, and `~/.aiharn/acp/agy/antigravity-cli`).
+> **Status**: Phases 1–3 implemented in Go (`modernc.org/sqlite`, offline native/extractive summaries, config at `~/.llm-consolidated-memory/config.toml`). Phase 4 (optional asynchronous LLM summarizer and benchmarks) remains a proposal. This plan is grounded in inspection of the actual local transcript stores on this machine (`~/.codex`, `~/.gemini/antigravity-cli`, `~/.aiharn`, and `~/.aiharn/acp/agy/antigravity-cli`).
 
 ## 1. Goals & Non-Goals
 

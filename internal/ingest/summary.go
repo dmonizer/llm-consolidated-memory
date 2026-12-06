@@ -35,9 +35,9 @@ func BuildExtractiveSummary(
 		parts = append(parts, promptPart)
 	}
 
-	outcomeSource := samples.LatestCheckpoint
+	outcomeSource := samples.LatestAssistantText
 	if strings.TrimSpace(outcomeSource) == "" {
-		outcomeSource = samples.LatestAssistantText
+		outcomeSource = samples.LatestCheckpoint
 	}
 	outcomePart := domain.CompactSnippetText(outcomeSource, 180)
 	if outcomePart != "" && !strings.EqualFold(outcomePart, promptPart) && !strings.EqualFold(outcomePart, title) {
