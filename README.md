@@ -12,6 +12,8 @@ All upstream directories are accessed strictly **read-only**. Multiple roots per
 | **Antigravity** (`antigravity`) | `~/.gemini/antigravity-cli`, `~/.aiharn/acp/agy/antigravity-cli` | `brain/<id>/.system_generated/logs/transcript_full.jsonl` (fallback `transcript.jsonl`) + `conversation_summaries.db` | `antigravity:<conversation_id>` |
 | **Aiharn** (`aiharn`) | `~/.aiharn` | `transcripts/*.jsonl` (fast-skips streaming `*_delta` lines, deduplicates `tool_output_full`/`tool_result` by `call_id`, captures workspace from `external_session`) | `aiharn:<filename_stem>` |
 
+Claude et al currently not supported as these are the ones I use - feel free to tell your LLM to implement and create a PR.
+
 ### Key Features
 - **Incremental & crash-safe ingestion**: Tracks `(inode, device, file_size, mtime_ns, byte_offset, last_line_no, last_seq)` per file, resumes appended files at `byte_offset`, never consumes incomplete trailing lines lacking `\n`, and cleanly re-ingests truncated or replaced files.
 - **Crontab single-instance safety**: Uses a non-blocking advisory `flock` lock; overlapping `ingest` runs exit `0` cleanly.
