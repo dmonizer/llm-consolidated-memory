@@ -2,7 +2,7 @@
 
 ## Repository Overview
 
-`llm-consolidated-memory` (`lcm`) ingests local LLM conversation transcripts from Codex, Antigravity, and Aiharn into a local SQLite database with FTS5 full-text search, conversation summaries, and targeted slice/line retrieval, designed to run incrementally from `crontab`.
+`llm-consolidated-memory` (`lcm`) ingests local LLM conversation transcripts from Codex, Antigravity, and [Aiharn](https://github.com/dmonizer/aiharn) into a local SQLite database with FTS5 full-text search, conversation summaries, and targeted slice/line retrieval, designed to run incrementally from `crontab`.
 
 ## Coding & Engineering Guidelines
 
@@ -61,12 +61,6 @@ Implemented in Go (`cmd/lcm`, pure-Go SQLite via `modernc.org/sqlite`):
 - `go vet ./...`
 - `go test -race -count=1 ./...`
 - `go build ./cmd/lcm`
-
-## Child `AGENTS.md` Files
-
-- `internal/storage/AGENTS.md`
-- `internal/ingest/AGENTS.md`
-- `internal/query/AGENTS.md`
 
 ## Proposals (Not Yet Implemented)
 

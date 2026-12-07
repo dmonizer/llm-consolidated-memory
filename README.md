@@ -56,6 +56,7 @@ go install ./cmd/lcm
    lcm read antigravity:7df5e0ed-1b5b-4801-92f0-71711c4f5459 --lines 1:60
    lcm read aiharn:2026-12-04T18-59-48.433786966Z --raw-lines 10:25
    ```
+5. Add (or link) the binary to a directory on path and add an instructions to your repo AGENTS.md OR start a session and tell it to create a skill for **lcm** usage.
 
 ## Crontab Setup
 
