@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+	"time"
 
 	"llm-consolidated-memory/internal/domain"
 	"llm-consolidated-memory/internal/query"
@@ -13,7 +14,33 @@ import (
 	"llm-consolidated-memory/internal/storage"
 )
 
-func (a *App) runSearch(ctx context.Context, args []string) error {
+type searchLogParams struct {
+	RawArgs          []string `json:"raw_args,omitempty"`
+	Query            string   `json:"query,omitempty"`
+	Literal          bool     `json:"literal,omitempty"`
+	Sources          []string `json:"sources,omitempty"`
+	WorkspaceRaw     string   `json:"workspace_raw,omitempty"`
+	Workspace        string   `json:"workspace,omitempty"`
+	Roles            []string `json:"roles,omitempty"`
+	Kinds            []string `json:"kinds,omitempty"`
+	After            string   `json:"after,omitempty"`
+	Before           string   `json:"before,omitempty"`
+	IncludeTools     bool     `json:"include_tools,omitempty"`
+	IncludeReasoning bool     `json:"include_reasoning,omitempty"`
+	FirstTime        bool     `json:"first_time,omitempty"`
+	Limit            int      `json:"limit,omitempty"`
+	HitsPerConv      int      `json:"hits_per_conv,omitempty"`
+	JSON             bool     `json:"json,omitempty"`
+}
+
+type searchLogOutcome struct {
+	Hits         int    `json:"hits"`
+	EffectiveFTS string `json:"effective_fts,omitempty"`
+	FallbackUsed bool   `json:"fallback_used,omitempty"`
+}
+
+func (a *App) runSearch(ctx context.Context, args []string) (retErr error) {
+	started := time.Now()
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	fs.SetOutput(a.Stderr)
 
@@ -38,11 +65,39 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 	fs.IntVar(&hitsPerConv, "hits-per-conv", 3, "maximum matching entry anchors per conversation")
 	fs.BoolVar(&asJSON, "json", false, "output JSON")
 
+	params := searchLogParams{RawArgs: args}
+	var outcome *searchLogOutcome
+	var resolvedLogPath string
+
+	defer func() {
+		if resolvedLogPath == "" {
+			resolvedLogPath = a.fallbackRunLogPath(configPath, dbPath)
+		}
+		a.writeRunLog(resolvedLogPath, "search", started, params, outcome, retErr)
+	}()
+
 	posArgs, err := parseFlagsInterspersed(fs, args)
 	if err != nil {
 		return err
 	}
 	queryText := strings.TrimSpace(strings.Join(posArgs, " "))
+	params = searchLogParams{
+		RawArgs:          args,
+		Query:            queryText,
+		Literal:          literal,
+		Sources:          sourcesFlag.values,
+		WorkspaceRaw:     workspace,
+		Roles:            rolesFlag.values,
+		Kinds:            kindsFlag.values,
+		After:            after,
+		Before:           before,
+		IncludeTools:     includeTools,
+		IncludeReasoning: includeReasoning,
+		FirstTime:        firstTime,
+		Limit:            limit,
+		HitsPerConv:      hitsPerConv,
+		JSON:             asJSON,
+	}
 	if queryText == "" {
 		return errors.New("search requires a non-empty query")
 	}
@@ -64,11 +119,13 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	params.Workspace = resolvedWorkspace
 
 	cfg, err := a.loadConfig(configPath, dbPath, "")
 	if err != nil {
 		return err
 	}
+	resolvedLogPath = cfg.RunLogPath
 
 	store, err := storage.Open(cfg.DBPath)
 	if err != nil {
@@ -93,6 +150,12 @@ func (a *App) runSearch(ctx context.Context, args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+
+	outcome = &searchLogOutcome{
+		Hits:         result.TotalReturned,
+		EffectiveFTS: result.EffectiveFTS,
+		FallbackUsed: result.FallbackUsed,
 	}
 
 	if asJSON {

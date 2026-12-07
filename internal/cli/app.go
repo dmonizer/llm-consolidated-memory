@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"time"
 
 	"llm-consolidated-memory/internal/config"
 	"llm-consolidated-memory/internal/domain"
+	"llm-consolidated-memory/internal/runlog"
 )
 
 type App struct {
@@ -76,6 +79,61 @@ func (a *App) loadConfig(configPath, dbPath, lockPath string) (config.Config, er
 
 func (a *App) resolveWorkspaceFilter(raw string) (string, error) {
 	return domain.NormalizeWorkspaceFilter(raw, a.HomeDir, a.WorkDir)
+}
+
+func (a *App) currentWorkDir() string {
+	if a.WorkDir != "" {
+		return a.WorkDir
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	return wd
+}
+
+func (a *App) fallbackRunLogPath(configPath, dbPath string) string {
+	cfg, err := a.loadConfig(configPath, dbPath, "")
+	if err == nil {
+		return cfg.RunLogPath
+	}
+	home := a.HomeDir
+	if home == "" {
+		var homeErr error
+		home, homeErr = os.UserHomeDir()
+		if homeErr != nil {
+			return ""
+		}
+	}
+	if a.Getenv != nil {
+		if envPath := a.Getenv("LCM_RUN_LOG_PATH"); envPath != "" {
+			return config.ExpandPath(envPath, home)
+		}
+	} else if envPath := os.Getenv("LCM_RUN_LOG_PATH"); envPath != "" {
+		return config.ExpandPath(envPath, home)
+	}
+	return config.Default(home).RunLogPath
+}
+
+func (a *App) writeRunLog(logPath, command string, started time.Time, params any, outcome any, runErr error) {
+	if logPath == "" {
+		return
+	}
+	entry := runlog.Entry{
+		Timestamp:  started.UTC().Format(time.RFC3339Nano),
+		Command:    command,
+		DurationMS: time.Since(started).Milliseconds(),
+		OK:         runErr == nil,
+		WorkDir:    a.currentWorkDir(),
+		Params:     params,
+		Outcome:    outcome,
+	}
+	if runErr != nil {
+		entry.Error = runErr.Error()
+	}
+	if err := runlog.Append(logPath, entry); err != nil {
+		fmt.Fprintf(a.Stderr, "warning: write run log: %v\n", err)
+	}
 }
 
 func (a *App) printUsage() {

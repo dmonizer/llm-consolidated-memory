@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"time"
 
 	"llm-consolidated-memory/internal/domain"
 	"llm-consolidated-memory/internal/query"
@@ -12,7 +13,37 @@ import (
 	"llm-consolidated-memory/internal/storage"
 )
 
-func (a *App) runRead(ctx context.Context, args []string) error {
+type readLogParams struct {
+	RawArgs         []string `json:"raw_args,omitempty"`
+	ConversationRef string   `json:"conversation_ref,omitempty"`
+	Mode            string   `json:"mode,omitempty"`
+	FromSeq         int      `json:"from,omitempty"`
+	ToSeq           int      `json:"to,omitempty"`
+	AroundSeq       int      `json:"around,omitempty"`
+	Context         int      `json:"context,omitempty"`
+	LinesRange      string   `json:"lines,omitempty"`
+	RawLinesRange   string   `json:"raw_lines,omitempty"`
+	Roles           []string `json:"roles,omitempty"`
+	Kinds           []string `json:"kinds,omitempty"`
+	HideTools       bool     `json:"hide_tools,omitempty"`
+	HideReasoning   bool     `json:"hide_reasoning,omitempty"`
+	MaxEntryChars   int      `json:"max_entry_chars,omitempty"`
+	JSON            bool     `json:"json,omitempty"`
+}
+
+type readLogOutcome struct {
+	ConversationID string `json:"conversation_id,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	From           int    `json:"from,omitempty"`
+	To             int    `json:"to,omitempty"`
+	ReturnedCount  int    `json:"returned_count"`
+	TotalEntries   int    `json:"total_entries,omitempty"`
+	TotalLines     int    `json:"total_lines,omitempty"`
+	HasMore        bool   `json:"has_more,omitempty"`
+}
+
+func (a *App) runRead(ctx context.Context, args []string) (retErr error) {
+	started := time.Now()
 	fs := flag.NewFlagSet("read", flag.ContinueOnError)
 	fs.SetOutput(a.Stderr)
 
@@ -36,13 +67,40 @@ func (a *App) runRead(ctx context.Context, args []string) error {
 	fs.IntVar(&maxEntryChars, "max-entry-chars", 0, "cap rendered characters per entry")
 	fs.BoolVar(&asJSON, "json", false, "output JSON")
 
+	params := readLogParams{RawArgs: args}
+	var outcome *readLogOutcome
+	var resolvedLogPath string
+
+	defer func() {
+		if resolvedLogPath == "" {
+			resolvedLogPath = a.fallbackRunLogPath(configPath, dbPath)
+		}
+		a.writeRunLog(resolvedLogPath, "read", started, params, outcome, retErr)
+	}()
+
 	posArgs, err := parseFlagsInterspersed(fs, args)
 	if err != nil {
 		return err
 	}
+	params = readLogParams{
+		RawArgs:       args,
+		FromSeq:       fromSeq,
+		ToSeq:         toSeq,
+		AroundSeq:     aroundSeq,
+		Context:       contextWindow,
+		LinesRange:    linesRange,
+		RawLinesRange: rawLinesRange,
+		Roles:         rolesFlag.values,
+		Kinds:         kindsFlag.values,
+		HideTools:     hideTools,
+		HideReasoning: hideReasoning,
+		MaxEntryChars: maxEntryChars,
+		JSON:          asJSON,
+	}
 	if len(posArgs) != 1 {
 		return errors.New("read requires exactly one <conversation_id>")
 	}
+	params.ConversationRef = posArgs[0]
 
 	modeCount := 0
 	if aroundSeq > 0 {
@@ -101,11 +159,13 @@ func (a *App) runRead(ctx context.Context, args []string) error {
 		req.AroundSeq = aroundSeq
 		req.Context = contextWindow
 	}
+	params.Mode = string(req.Mode)
 
 	cfg, err := a.loadConfig(configPath, dbPath, "")
 	if err != nil {
 		return err
 	}
+	resolvedLogPath = cfg.RunLogPath
 
 	store, err := storage.Open(cfg.DBPath)
 	if err != nil {
@@ -117,6 +177,24 @@ func (a *App) runRead(ctx context.Context, args []string) error {
 	slice, err := svc.Read(ctx, req)
 	if err != nil {
 		return err
+	}
+
+	returnedCount := len(slice.Entries)
+	switch slice.Mode {
+	case domain.ReadModeLines:
+		returnedCount = len(slice.RenderedLines)
+	case domain.ReadModeRawLines:
+		returnedCount = len(slice.RawLines)
+	}
+	outcome = &readLogOutcome{
+		ConversationID: slice.Conversation.ID,
+		Mode:           string(slice.Mode),
+		From:           slice.From,
+		To:             slice.To,
+		ReturnedCount:  returnedCount,
+		TotalEntries:   slice.TotalEntries,
+		TotalLines:     slice.TotalLines,
+		HasMore:        slice.HasMore,
 	}
 
 	if asJSON {

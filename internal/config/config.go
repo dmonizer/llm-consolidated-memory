@@ -32,6 +32,7 @@ type Config struct {
 	ConfigPath          string        `toml:"-"`
 	DBPath              string        `toml:"db_path"`
 	LockPath            string        `toml:"lock_path"`
+	RunLogPath          string        `toml:"run_log_path"`
 	MaxToolTextBytes    int           `toml:"max_tool_text_bytes"`
 	MaxMessageTextBytes int           `toml:"max_message_text_bytes"`
 	Sources             SourcesConfig `toml:"sources"`
@@ -41,6 +42,7 @@ type LoadOptions struct {
 	ConfigPath string
 	DBPath     string
 	LockPath   string
+	RunLogPath string
 	HomeDir    string
 	Getenv     func(string) string
 }
@@ -55,6 +57,7 @@ func Default(homeDir string) Config {
 		ConfigPath:          DefaultConfigPath(homeDir),
 		DBPath:              filepath.Join(dataDir, "memory.sqlite"),
 		LockPath:            filepath.Join(dataDir, "ingest.lock"),
+		RunLogPath:          filepath.Join(homeDir, ".lcm", "run.log"),
 		MaxToolTextBytes:    DefaultMaxToolTextBytes,
 		MaxMessageTextBytes: DefaultMaxMessageTextBytes,
 		Sources: SourcesConfig{
@@ -145,6 +148,12 @@ func Load(opts LoadOptions) (Config, error) {
 	if strings.TrimSpace(opts.LockPath) != "" {
 		cfg.LockPath = opts.LockPath
 	}
+	if envRunLog, hasEnvRunLog := lookupNonEmpty(getenv, "LCM_RUN_LOG_PATH"); hasEnvRunLog {
+		cfg.RunLogPath = envRunLog
+	}
+	if strings.TrimSpace(opts.RunLogPath) != "" {
+		cfg.RunLogPath = opts.RunLogPath
+	}
 
 	cfg.expandAllPaths(homeDir)
 	if err := cfg.Validate(); err != nil {
@@ -156,9 +165,18 @@ func Load(opts LoadOptions) (Config, error) {
 func (c *Config) expandAllPaths(homeDir string) {
 	c.DBPath = ExpandPath(c.DBPath, homeDir)
 	c.LockPath = ExpandPath(c.LockPath, homeDir)
+	c.RunLogPath = ExpandPath(c.RunLogPath, homeDir)
 	c.Sources.Codex.Roots = expandRoots(c.Sources.Codex.Roots, homeDir)
 	c.Sources.Antigravity.Roots = expandRoots(c.Sources.Antigravity.Roots, homeDir)
 	c.Sources.Aiharn.Roots = expandRoots(c.Sources.Aiharn.Roots, homeDir)
+}
+
+func lookupNonEmpty(getenv func(string) string, key string) (string, bool) {
+	val := strings.TrimSpace(getenv(key))
+	if val == "" {
+		return "", false
+	}
+	return val, true
 }
 
 func expandRoots(roots []string, homeDir string) []string {

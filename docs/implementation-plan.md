@@ -437,11 +437,12 @@ llm-consolidated-memory/
 
 ## 9. Configuration
 
-Default config path: `~/.llm-consolidated-memory/config.toml` (optional — tool runs out of the box with sensible defaults; overridable via `--config` or `LCM_CONFIG`). All paths (`db_path`, `lock_path`, and every source's `roots`) are configurable and support `~` expansion.
+Default config path: `~/.llm-consolidated-memory/config.toml` (optional — tool runs out of the box with sensible defaults; overridable via `--config` or `LCM_CONFIG`). All paths (`db_path`, `lock_path`, `run_log_path`, and every source's `roots`) are configurable and support `~` expansion.
 
 ```toml
 db_path = "~/.local/share/llm-consolidated-memory/memory.sqlite"
 lock_path = "~/.local/share/llm-consolidated-memory/ingest.lock"
+run_log_path = "~/.lcm/run.log"
 max_tool_text_bytes = 32768
 max_message_text_bytes = 131072
 

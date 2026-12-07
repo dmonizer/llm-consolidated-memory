@@ -23,6 +23,10 @@ func TestLoadDefaultsWhenConfigFileAbsent(t *testing.T) {
 	if cfg.DBPath != wantDB {
 		t.Fatalf("DBPath = %q, want %q", cfg.DBPath, wantDB)
 	}
+	wantRunLog := filepath.Join(home, ".lcm", "run.log")
+	if cfg.RunLogPath != wantRunLog {
+		t.Fatalf("RunLogPath = %q, want %q", cfg.RunLogPath, wantRunLog)
+	}
 	if len(cfg.Sources.Antigravity.Roots) != 2 {
 		t.Fatalf("expected 2 antigravity roots, got %v", cfg.Sources.Antigravity.Roots)
 	}
@@ -36,6 +40,7 @@ func TestLoadFromTOMLAndOverrides(t *testing.T) {
 	}
 	tomlBody := `
 db_path = "~/custom/memory.sqlite"
+run_log_path = "~/custom/run.log"
 max_tool_text_bytes = 4096
 
 [sources.codex]
@@ -62,6 +67,10 @@ roots = ["~/agy-a", "~/agy-b"]
 	wantLock := filepath.Join(home, "custom", "ingest.lock")
 	if cfg.DBPath != wantDB || cfg.LockPath != wantLock {
 		t.Fatalf("got db=%q lock=%q, want db=%q lock=%q", cfg.DBPath, cfg.LockPath, wantDB, wantLock)
+	}
+	wantRunLog := filepath.Join(home, "custom", "run.log")
+	if cfg.RunLogPath != wantRunLog {
+		t.Fatalf("RunLogPath = %q, want %q", cfg.RunLogPath, wantRunLog)
 	}
 	if cfg.MaxToolTextBytes != 4096 {
 		t.Fatalf("MaxToolTextBytes = %d", cfg.MaxToolTextBytes)
@@ -90,6 +99,23 @@ roots = ["~/agy-a", "~/agy-b"]
 	}
 	if cfg2.LockPath != filepath.Join(home, "override", "ingest.lock") {
 		t.Fatalf("override LockPath = %q", cfg2.LockPath)
+	}
+
+	envRunLog := filepath.Join(home, "env", "usage.log")
+	cfg3, err := Load(LoadOptions{
+		HomeDir: home,
+		Getenv: func(k string) string {
+			if k == "LCM_RUN_LOG_PATH" {
+				return envRunLog
+			}
+			return ""
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected env run log error: %v", err)
+	}
+	if cfg3.RunLogPath != envRunLog {
+		t.Fatalf("env RunLogPath = %q, want %q", cfg3.RunLogPath, envRunLog)
 	}
 }
 

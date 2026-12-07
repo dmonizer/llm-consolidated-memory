@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"llm-consolidated-memory/internal/domain"
+	"llm-consolidated-memory/internal/runlog"
 )
 
 func TestEndToEndCLIIngestSearchReadListStatusDoctor(t *testing.T) {
@@ -224,5 +225,104 @@ func TestCLISearchFirstTimeFlagAndWorkspaceDirectoryFilter(t *testing.T) {
 				t.Fatalf("%s unexpectedly matched sibling workspace alpha-v2", tc.name)
 			}
 		}
+	}
+}
+
+func TestCLILogsSearchAndReadRunsToRunLog(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	codexDir := filepath.Join(home, ".codex", "sessions", "2026", "12", "07")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	repo := filepath.Join(home, "Development", "logger-app")
+	transcriptPath := filepath.Join(codexDir, "rollout-2026-12-07T10-00-00-conv-log.jsonl")
+	body := `{"timestamp":"2026-12-07T08:00:00Z","type":"session_meta","payload":{"id":"conv-log","cwd":"` + repo + `"}}
+{"timestamp":"2026-12-07T08:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"measure search and read usage"}]}}
+{"timestamp":"2026-12-07T08:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"append JSONL run log entries"}]}}
+`
+	if err := os.WriteFile(transcriptPath, []byte(body), 0o644); err != nil {
+		t.Fatalf("write transcript: %v", err)
+	}
+
+	runCLI := func(args ...string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		app := &App{
+			Stdout:  &stdout,
+			Stderr:  &stderr,
+			HomeDir: home,
+			WorkDir: repo,
+			Getenv:  func(string) string { return "" },
+		}
+		code := app.Run(ctx, args)
+		return code, stdout.String(), stderr.String()
+	}
+
+	if code, out, errOut := runCLI("ingest"); code != 0 {
+		t.Fatalf("ingest failed (%d): %s %s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI("status"); code != 0 {
+		t.Fatalf("status failed (%d): %s %s", code, out, errOut)
+	}
+	logPath := filepath.Join(home, ".lcm", "run.log")
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("expected no run.log after ingest/status, stat err=%v", err)
+	}
+
+	if code, out, errOut := runCLI("search", "usage", "--workspace", ".", "--first-time", "--limit", "5"); code != 0 {
+		t.Fatalf("search failed (%d): %s %s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI("read", "codex:conv-log", "--around", "2", "--context", "1"); code != 0 {
+		t.Fatalf("read failed (%d): %s %s", code, out, errOut)
+	}
+	if code, _, _ := runCLI("read", "codex:missing-conv"); code == 0 {
+		t.Fatalf("expected missing read to fail")
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read run.log: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("expected 3 log lines, got %d:\n%s", len(lines), string(raw))
+	}
+
+	var entries []runlog.Entry
+	for i, line := range lines {
+		var e runlog.Entry
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("decode line %d: %v", i, err)
+		}
+		entries = append(entries, e)
+	}
+
+	if entries[0].Command != "search" || !entries[0].OK || entries[0].WorkDir != repo {
+		t.Fatalf("unexpected search log entry: %+v", entries[0])
+	}
+	searchParams, ok := entries[0].Params.(map[string]any)
+	if !ok || searchParams["query"] != "usage" || searchParams["workspace"] != repo || searchParams["first_time"] != true {
+		t.Fatalf("unexpected search params: %#v", entries[0].Params)
+	}
+	searchOutcome, ok := entries[0].Outcome.(map[string]any)
+	if !ok || searchOutcome["hits"] != float64(1) {
+		t.Fatalf("unexpected search outcome: %#v", entries[0].Outcome)
+	}
+
+	if entries[1].Command != "read" || !entries[1].OK {
+		t.Fatalf("unexpected read log entry: %+v", entries[1])
+	}
+	readParams, ok := entries[1].Params.(map[string]any)
+	if !ok || readParams["conversation_ref"] != "codex:conv-log" || readParams["mode"] != "around" || readParams["around"] != float64(2) {
+		t.Fatalf("unexpected read params: %#v", entries[1].Params)
+	}
+	readOutcome, ok := entries[1].Outcome.(map[string]any)
+	if !ok || readOutcome["conversation_id"] != "codex:conv-log" || readOutcome["returned_count"] != float64(2) {
+		t.Fatalf("unexpected read outcome: %#v", entries[1].Outcome)
+	}
+
+	if entries[2].Command != "read" || entries[2].OK || !strings.Contains(entries[2].Error, "conversation not found") {
+		t.Fatalf("unexpected failed read log entry: %+v", entries[2])
 	}
 }
